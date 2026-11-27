@@ -1,7 +1,9 @@
 import { CALENDARIOS_FEDERADOS_VIEW } from '../features/calendarios-federados/view.js?v=20260929-2';
 import { initCalendariosFederados } from '../features/calendarios-federados/controller.js?v=20260929-2';
-import { HORARIOS_VIEW } from '../features/horarios/view.js';
-import { initHorarios } from '../features/horarios/controller.js';
+import { CALENDARIOS_ESCOLARES_VIEW } from '../features/calendarios-escolares/view.js?v=20261101-1';
+import { initCalendariosEscolares } from '../features/calendarios-escolares/controller.js?v=20261101-1';
+import { HORARIOS_VIEW } from '../features/horarios/view.js?v=20261101-1';
+import { initHorarios } from '../features/horarios/controller.js?v=20261101-9';
 import { initPerfil } from '../features/perfil/profile.js';
 import { TEMPORADAS_VIEW } from '../features/temporadas/view.js';
 import { initTemporadas } from '../features/temporadas/controller.js?v=20260926-4';
@@ -22,6 +24,10 @@ let equiposCleanup = null;
 let jugadoresCleanup = null;
 let entrenadoresCleanup = null;
 let personasCleanup = null;
+
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+}[char]));
 
 function ensureStylesheet(href, id) {
   if (document.getElementById(id)) return;
@@ -73,6 +79,7 @@ export async function initDashboard(app, user, onLogout) {
             <span>Personas</span>
           </button>
           <button class="dashboard-nav-item" data-section="calendarios-federados"><span>Calendarios federados</span></button>
+          <button class="dashboard-nav-item" data-section="calendarios-escolares"><span>Calendarios escolares</span></button>
           <button class="dashboard-nav-item" data-section="horarios">
             <span>Horarios</span>
           </button>
@@ -83,7 +90,7 @@ export async function initDashboard(app, user, onLogout) {
 
         <div class="dashboard-account">
           <span class="account-label">SESIÓN</span>
-          <span class="account-email">${String(user?.email || '')}</span>
+          <span class="account-email">${escapeHtml(user?.email || '')}</span>
           <button class="dashboard-logout" id="dashboardLogout">Cerrar sesión</button>
         </div>
       </aside>
@@ -101,6 +108,7 @@ export async function initDashboard(app, user, onLogout) {
           <section id="sectionInicio" class="dashboard-section"></section>
           <section id="sectionHorarios" class="dashboard-section" hidden></section>
           <section id="sectionCalendariosFederados" class="dashboard-section" hidden></section>
+          <section id="sectionCalendariosEscolares" class="dashboard-section" hidden></section>
           <section id="sectionTemporadas" class="dashboard-section" hidden></section>
           <section id="sectionEquipos" class="dashboard-section" hidden></section>
           <section id="sectionPersonas" class="dashboard-section" hidden></section>
@@ -115,6 +123,7 @@ export async function initDashboard(app, user, onLogout) {
   const inicioSection = document.querySelector('#sectionInicio');
   const horariosSection = document.querySelector('#sectionHorarios');
   const federatedCalendarSection = document.querySelector('#sectionCalendariosFederados');
+  const schoolCalendarSection = document.querySelector('#sectionCalendariosEscolares');
   const perfilSection = document.querySelector('#sectionPerfil');
   const temporadasSection = document.querySelector('#sectionTemporadas');
   const equiposSection = document.querySelector('#sectionEquipos');
@@ -177,7 +186,7 @@ export async function initDashboard(app, user, onLogout) {
   };
 
   horariosSection.innerHTML = HORARIOS_VIEW;
-  ensureStylesheet('./js/features/horarios/horarios.css?v=20260926-9', 'horarios-styles');
+  ensureStylesheet('./js/features/horarios/horarios.css?v=20261101-1', 'horarios-styles');
 
   if (horariosCleanup) horariosCleanup();
   horariosCleanup = initHorarios();
@@ -185,6 +194,7 @@ export async function initDashboard(app, user, onLogout) {
   const showSection = async (sectionName) => {
     const isInicio = sectionName === 'inicio';
     const isFederatedCalendar = sectionName === 'calendarios-federados';
+    const isSchoolCalendar = sectionName === 'calendarios-escolares';
     const isPerfil = sectionName === 'perfil';
     const isTemporadas = sectionName === 'temporadas';
     const isEquipos = sectionName === 'equipos';
@@ -200,8 +210,9 @@ export async function initDashboard(app, user, onLogout) {
     }
 
     inicioSection.hidden = !isInicio;
-    horariosSection.hidden = isInicio || isFederatedCalendar || isPerfil || isTemporadas || isEquipos || isPersonas || isJugadores || isEntrenadores;
+    horariosSection.hidden = isInicio || isFederatedCalendar || isSchoolCalendar || isPerfil || isTemporadas || isEquipos || isPersonas || isJugadores || isEntrenadores;
     federatedCalendarSection.hidden = !isFederatedCalendar;
+    schoolCalendarSection.hidden = !isSchoolCalendar;
     perfilSection.hidden = !isPerfil;
     temporadasSection.hidden = !isTemporadas;
     equiposSection.hidden = !isEquipos;
@@ -212,6 +223,7 @@ export async function initDashboard(app, user, onLogout) {
       inicio: 'Inicio',
       horarios: 'Horarios',
       'calendarios-federados': 'Calendarios federados',
+      'calendarios-escolares': 'Calendarios escolares',
       temporadas: 'Temporadas',
       equipos: 'Equipos',
       personas: 'Personas',
@@ -243,7 +255,7 @@ export async function initDashboard(app, user, onLogout) {
             <button class="dashboard-home-card" type="button" data-home-section="personas"><span class="dashboard-home-card-icon">P</span><span><strong>Personas</strong><small>Gestiona las personas de la agrupación.</small></span><span class="dashboard-home-card-arrow">→</span></button>
             <button class="dashboard-home-card" type="button" data-home-section="horarios"><span class="dashboard-home-card-icon">H</span><span><strong>Horarios</strong><small>Consulta y organiza los horarios.</small></span><span class="dashboard-home-card-arrow">→</span></button>
           </div>
-          <div class="dashboard-home-session"><span>Sesión iniciada como</span><strong>${String(user?.email || '')}</strong></div>
+          <div class="dashboard-home-session"><span>Sesión iniciada como</span><strong>${escapeHtml(user?.email || '')}</strong></div>
         </section>`;
       inicioSection.dataset.loaded = 'true';
       inicioSection.querySelectorAll('[data-home-section]').forEach((button) => {
@@ -255,6 +267,12 @@ export async function initDashboard(app, user, onLogout) {
       federatedCalendarSection.innerHTML = CALENDARIOS_FEDERADOS_VIEW;
       await initCalendariosFederados();
       federatedCalendarSection.dataset.loaded = 'true';
+    }
+
+    if (isSchoolCalendar && !schoolCalendarSection.dataset.loaded) {
+      schoolCalendarSection.innerHTML = CALENDARIOS_ESCOLARES_VIEW;
+      await initCalendariosEscolares();
+      schoolCalendarSection.dataset.loaded = 'true';
     }
 
 

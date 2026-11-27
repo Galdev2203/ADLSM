@@ -2,27 +2,40 @@ import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
 
-const DATE_RE = /^(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?$/;
-const TIME_RE = /^(\d{1,2}):(\d{2})$/;
-const DATE_IN_TEXT_RE = /\b(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?\b/;
-const TIME_IN_TEXT_RE = /\b(\d{1,2}:\d{2})\b/;
+const DATE_RE = /^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?|(\d{2})-(\d{2})(?:-(\d{2,4}))?)$/;
+const TIME_RE = /^(\d{1,2})[:.h](\d{2})$/i;
+const DATE_IN_TEXT_RE = /\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{2}-\d{2}(?:-\d{2,4})?)\b/;
+const TIME_IN_TEXT_RE = /\b(\d{1,2}[:.h]\d{2})\b/i;
 
 function clean(value = '') { return String(value).replace(/\s+/g, ' ').trim(); }
 function normaliseDate(day, month, sourceYear = '') { const year = sourceYear ? Number(String(sourceYear).length === 2 ? `20${sourceYear}` : sourceYear) : new Date().getFullYear(); return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`; }
-function dateFromMatch(match, sourceYear = '') { return normaliseDate(match[1], match[2], match[3] || sourceYear); }
+function dateFromMatch(match, sourceYear = '') {
+  if (match[1] && match[2] && match[3]) return normaliseDate(match[3], match[2], match[1]);
+  if (match[4] && match[5]) return normaliseDate(match[4], match[5], match[6] || sourceYear);
+  return normaliseDate(match[7], match[8], match[9] || sourceYear);
+}
 function isDate(value) { return DATE_RE.test(clean(value)); }
 function isTime(value) { return TIME_RE.test(clean(value)); }
 function findDateInText(value) { return clean(value).match(DATE_IN_TEXT_RE); }
 function findTimeInText(value) { return clean(value).match(TIME_IN_TEXT_RE); }
-function dedupeMatches(matches) { const seen = new Set(); return matches.filter(match => { const key = [match.date, match.time, match.homeTeam, match.awayTeam, match.venue].join('|'); if (seen.has(key)) return false; seen.add(key); return true; }); }
+function normalizeTime(value = '') { const match = clean(value).match(TIME_RE); return match ? `${String(match[1]).padStart(2, '0')}:${match[2]}` : clean(value); }
+function dedupeMatches(matches) { const seen = new Set(); return matches.filter(match => { match.time = normalizeTime(match.time); const key = [match.date, match.time, match.homeTeam, match.awayTeam, match.venue, match.status].join('|'); if (seen.has(key)) return false; seen.add(key); return true; }); }
 function compact(value) { return clean(value).toUpperCase().replace(/\s+/g, ''); }
 function isTableHeader(value) { const text = compact(value); return text.includes('LOCALVISITANTEFECHAHORA') || (text.includes('LOCAL') && text.includes('VISITANTE') && text.includes('FECHA') && text.includes('HORA')); }
 function isFooter(value) { const text = compact(value); return text.includes('FEDERACIONARAGONESA') || text.includes('PLAZAHERRERADELOSNAVARROS') || text.includes('HORARIOSJORNADA'); }
+function cleanCompetitionHeading(value) { return clean(value).replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/(\d)\s*-\s*(\d)/g, '$1-$2'); }
+function isCompetitionGroup(value) { return /^(?:GR\.?\s*)?\d+(?:\s*-\s*\d+)*(?:\s*-\s*2ª\s*C)?$/i.test(clean(value)); }
+function isCompetitionHeading(value) {
+  const text = clean(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  if (!text || /^(?:DESCANSA|FINAL)\b/.test(text) || /\b(?:APLAZADO|SUSPENDIDO)\b/.test(text)) return false;
+  return /\b(?:LIGA|COPA|FEB|ARAGONESA|ARAGON|NACIONAL|JUNIOR|CADETE|INFANTIL|PREINFANTIL|ALEVIN|BENJAMIN|SENIOR|SOCIAL|ESCUELAS)\b/.test(text);
+}
+
 function extractYear(source, fallback = '') { const match = String(source || '').match(/(?:JORNADA|HORARIOS)[^\d]*(?:\d{1,2}[\/-]\d{1,2}[\/-])(\d{2,4})/i); return match?.[1] || fallback; }
 function isMarkdownSeparator(cells) { return cells.length > 0 && cells.every(cell => /^:?-{2,}:?$/.test(clean(cell))); }
 
 function groupTextItems(items) {
-  const positioned = items.filter(item => item.str?.trim()).map(item => ({ text: clean(item.str), x: item.transform[4], y: item.transform[5] })).sort((a, b) => b.y - a.y || a.x - b.x);
+  const positioned = items.filter(item => item.str?.trim()).map(item => ({ text: clean(item.str), x: item.transform[4], y: item.transform[5], width: item.width || 0 })).sort((a, b) => b.y - a.y || a.x - b.x);
   const rows = [];
   for (const item of positioned) { let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5); if (!row) { row = { y: item.y, items: [] }; rows.push(row); } row.items.push(item); }
   return rows.sort((a, b) => b.y - a.y).map(row => ({ y: row.y, items: row.items.sort((a, b) => a.x - b.x), text: row.items.map(item => item.text).join(' ') }));
@@ -32,32 +45,75 @@ function parsePdfRows(rows, sourceName, fallbackYear) {
   const matches = [];
   let section = '';
   let header = null;
+
   for (const row of rows) {
     if (!row.items?.length || isFooter(row.text)) continue;
     if (isTableHeader(row.text)) { header = row.items; continue; }
-    const dateItem = row.items.find(item => isDate(item.text));
-    const timeItem = row.items.find(item => isTime(item.text));
-    if (!dateItem || !timeItem) {
-      if (header && row.text.trim()) section = clean(row.text);
+
+    const columns = header?.map(item => ({ text: compact(item.text), x: item.x, width: item.width || 0 })) || [];
+    const local = columns.find(item => item.text === 'LOCAL');
+    const visitor = columns.find(item => item.text === 'VISITANTE');
+    const dateColumn = columns.find(item => item.text === 'FECHA');
+    const timeColumn = columns.find(item => item.text === 'HORA');
+    const localCenter = local ? local.x + local.width / 2 : 0;
+    const visitorCenter = visitor ? visitor.x + visitor.width / 2 : 0;
+    const visitorStart = local && visitor ? (localCenter + visitorCenter) / 2 - 2 : visitor?.x ?? 0;
+    const dateStart = dateColumn?.x ?? Infinity;
+    const homeTeam = clean(row.items.filter(item => item.x < visitorStart).map(item => item.text).join(' '));
+    const awayTeam = clean(row.items.filter(item => item.x >= visitorStart && item.x < dateStart).map(item => item.text).join(' '));
+    const dateItem = row.items.find(item => isDate(item.text) || findDateInText(item.text));
+    const timeItem = row.items.find(item => isTime(item.text) || findTimeInText(item.text));
+    const dateCellText = dateColumn && timeColumn
+      ? row.items.filter(item => item.x >= dateColumn.x - 3 && item.x < timeColumn.x - 3).map(item => item.text).join('')
+      : '';
+    const timeCellItems = timeColumn
+      ? row.items.filter(item => item.x >= timeColumn.x - 3 && item.x < timeColumn.x + timeColumn.width + 6)
+      : (timeItem ? [timeItem] : []);
+    const timeCellText = timeCellItems.map(item => item.text).join('');
+    const dateText = dateItem?.text || dateCellText;
+    const dateMatch = dateText
+      ? (isDate(dateText) ? dateText.match(DATE_RE) : findDateInText(dateText)?.[0].match(DATE_RE))
+      : null;
+    const timeMatch = (timeItem && findTimeInText(timeItem.text))
+      || findTimeInText(timeCellText)
+      || (dateItem && findTimeInText(dateItem.text));
+    const statusItem = row.items.find(item => /\b(?:APLAZADO|SUSPENDIDO)\b/i.test(item.text));
+
+    if (!dateMatch || !timeMatch) {
+      if (statusItem && header && homeTeam && awayTeam) {
+        const status = clean(statusItem.text).toUpperCase();
+        const cleanHome = clean(homeTeam.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''));
+        const cleanAway = clean(awayTeam.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''));
+        if (cleanHome && cleanAway) matches.push({ competition: section, homeTeam: cleanHome, awayTeam: cleanAway, date: '', time: '', venue: '', status, source: sourceName });
+        continue;
+      }
+
+      if (dateMatch && header && homeTeam && awayTeam) {
+        const venueStart = timeCellItems.length
+          ? Math.max(...timeCellItems.map(item => item.x + (item.width || 0))) + 4
+          : (timeColumn ? timeColumn.x + timeColumn.width + 4 : dateStart + 74);
+        const venueText = clean(row.items.filter(item => item.x >= venueStart).map(item => item.text).join(' '));
+        matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, fallbackYear), time: timeMatch?.[0] || '', venue: venueText, ...(timeMatch ? {} : { status: 'HORA PENDIENTE' }), source: sourceName });
+        continue;
+      }
+
+      if (header && isCompetitionHeading(row.text)) {
+        const primaryHeading = clean(row.items.filter(item => item.x < visitorStart).map(item => item.text).join(' '));
+        const phaseHeading = clean(row.items.filter(item => item.x >= visitorStart && item.x < dateStart).map(item => item.text).join(' '));
+        const heading = clean([primaryHeading, isCompetitionGroup(phaseHeading) ? '' : phaseHeading].filter(Boolean).join(' '));
+        section = cleanCompetitionHeading(heading || row.text);
+      }
       continue;
     }
-    const dateMatch = dateItem.text.match(DATE_RE);
-    if (!dateMatch) continue;
-    const upper = header?.map(item => ({ text: compact(item.text), x: item.x })) || [];
-    const local = upper.find(item => item.text === 'LOCAL');
-    const visitor = upper.find(item => item.text === 'VISITANTE');
-    const date = upper.find(item => item.text === 'FECHA');
-    const venue = upper.find(item => item.text === 'PISTAJUEGO' || item.text === 'PISTA');
-    const localStart = local?.x ?? 0;
-    const visitorStart = visitor?.x ?? 0;
-    const dateStart = date?.x ?? dateItem.x;
-    const venueStart = venue?.x ?? timeItem.x + 35;
-    const homeTeam = clean(row.items.filter(item => item.x >= localStart && item.x < visitorStart).map(item => item.text).join(' '));
-    const awayTeam = clean(row.items.filter(item => item.x >= visitorStart && item.x < dateStart).map(item => item.text).join(' '));
+
+    if (!homeTeam || !awayTeam || isTableHeader(homeTeam)) continue;
+    const venueStart = timeCellItems.length
+      ? Math.max(...timeCellItems.map(item => item.x + (item.width || 0))) + 4
+      : timeItem.x + (timeItem.width || 30) + 4;
     const venueText = clean(row.items.filter(item => item.x >= venueStart).map(item => item.text).join(' '));
-    if (!homeTeam || isTableHeader(homeTeam)) continue;
-    matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, fallbackYear), time: clean(timeItem.text), venue: venueText, source: sourceName });
+    matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, fallbackYear), time: timeMatch?.[0] || '', venue: venueText, source: sourceName });
   }
+
   return dedupeMatches(matches);
 }
 
@@ -67,21 +123,37 @@ function parseHtmlTables(source, sourceName, fallbackYear) {
   const matches = [];
   let section = '';
   const detectedYear = extractYear(source, fallbackYear);
+
   for (const row of doc.querySelectorAll('tr')) {
     const cells = [...row.querySelectorAll('th,td')].map(cell => clean(cell.textContent)).filter(Boolean);
     if (!cells.length || isMarkdownSeparator(cells)) continue;
     const joined = cells.join(' ');
     if (isTableHeader(joined)) continue;
-    const dateIndex = cells.findIndex(cell => isDate(cell));
-    const timeIndex = cells.findIndex(cell => isTime(cell));
-    if (dateIndex < 0 || timeIndex < 0) { if (!isFooter(joined)) section = clean(joined); continue; }
-    const dateMatch = cells[dateIndex].match(DATE_RE);
-    if (!dateMatch) continue;
-    const homeTeam = clean(cells[0] || '');
-    const awayTeam = clean(cells[1] || '');
-    const venue = clean(cells[timeIndex + 1] || cells[cells.length - 1] || '');
-    if (!homeTeam || isTableHeader(homeTeam)) continue;
-    matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, detectedYear), time: clean(cells[timeIndex]), venue, source: sourceName });
+
+    const dateIndex = cells.findIndex(cell => isDate(cell) || findDateInText(cell));
+    const timeIndex = cells.findIndex(cell => isTime(cell) || findTimeInText(cell));
+    const statusCell = cells.find(cell => /\b(?:APLAZADO|SUSPENDIDO)\b/i.test(cell));
+    if (dateIndex < 0 && !statusCell) {
+      if (isCompetitionHeading(joined)) {
+        const headingCells = cells.slice(0, -1).filter(cell => !isCompetitionGroup(cell));
+        section = cleanCompetitionHeading(headingCells.join(' ') || joined);
+      }
+      continue;
+    }
+
+    const teamEnd = dateIndex >= 0 ? dateIndex : cells.length;
+    const teams = cells.slice(0, teamEnd).filter(cell => !isTime(cell)).map(cell => clean(cell.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''))).filter(Boolean);
+    const homeTeam = clean(teams[0] || '');
+    const awayTeam = clean(teams[1] || '');
+    if (!homeTeam || !awayTeam || isDate(awayTeam) || isTableHeader(homeTeam)) continue;
+
+    const dateMatch = dateIndex >= 0 ? (isDate(cells[dateIndex]) ? cells[dateIndex].match(DATE_RE) : findDateInText(cells[dateIndex])?.[0].match(DATE_RE)) : null;
+    const timeMatch = timeIndex >= 0 ? findTimeInText(cells[timeIndex]) : (dateIndex >= 0 ? findTimeInText(cells[dateIndex]) : null);
+    const statusToken = statusCell?.match(/\b(?:APLAZADO|SUSPENDIDO)\b/i)?.[0];
+    const status = statusToken ? statusToken.toUpperCase() : (!timeMatch ? 'HORA PENDIENTE' : '');
+    const afterSchedule = timeIndex >= 0 ? timeIndex + 1 : (dateIndex >= 0 ? dateIndex + 1 : teamEnd + 1);
+    const venue = statusCell ? '' : clean(cells.slice(afterSchedule).filter(cell => cell !== statusCell).join(' '));
+    matches.push({ competition: section, homeTeam, awayTeam, date: dateMatch ? dateFromMatch(dateMatch, detectedYear) : '', time: timeMatch?.[0] || '', venue, ...(status ? { status } : {}), source: sourceName });
   }
   return dedupeMatches(matches);
 }
@@ -99,7 +171,6 @@ function parseMarkdownTables(source, sourceName, fallbackYear) {
   for (const rawLine of tableLines) {
     const cells = rawLine.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(clean);
     if (!cells.length || isMarkdownSeparator(cells)) continue;
-
     const joined = cells.join(' ');
     if (!headerSeen) {
       if (isTableHeader(joined)) headerSeen = true;
@@ -107,33 +178,31 @@ function parseMarkdownTables(source, sourceName, fallbackYear) {
     }
     if (isFooter(joined)) continue;
 
-    // The FAB rule: only rows containing BOTH a date and a time are matches.
-    const dateIndex = cells.findIndex(cell => isDate(cell));
-    const timeIndex = cells.findIndex(cell => isTime(cell));
-    if (dateIndex < 0 || timeIndex < 0) {
-      if (joined) section = clean(joined);
+    const dateIndex = cells.findIndex(cell => isDate(cell) || findDateInText(cell));
+    const timeIndex = cells.findIndex(cell => isTime(cell) || findTimeInText(cell));
+    const statusCell = cells.find(cell => /\b(?:APLAZADO|SUSPENDIDO)\b/i.test(cell));
+    if (dateIndex < 0 && !statusCell) {
+      if (isCompetitionHeading(joined)) {
+        const headingCells = cells.slice(0, -1).filter(cell => !isCompetitionGroup(cell));
+        section = cleanCompetitionHeading(headingCells.join(' ') || joined);
+      }
       continue;
     }
 
-    const dateMatch = cells[dateIndex].match(DATE_RE);
-    if (!dateMatch) continue;
+    const teamEnd = dateIndex >= 0 ? dateIndex : cells.length;
+    const teams = cells.slice(0, teamEnd).filter(cell => !isTime(cell)).map(cell => clean(cell.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''))).filter(Boolean);
+    const homeTeam = clean(teams[0] || '');
+    const awayTeam = clean(teams[1] || '');
+    if (!homeTeam || !awayTeam || isDate(awayTeam) || isTableHeader(homeTeam)) continue;
 
-    const homeTeam = clean(cells[0] || '');
-    const awayTeam = clean(cells[1] || '');
-    const venue = clean(cells[timeIndex + 1] || cells[cells.length - 1] || '');
-    if (!homeTeam || isTableHeader(homeTeam)) continue;
-
-    matches.push({
-      competition: section,
-      homeTeam,
-      awayTeam,
-      date: dateFromMatch(dateMatch, detectedYear),
-      time: clean(cells[timeIndex]),
-      venue,
-      source: sourceName
-    });
+    const dateMatch = dateIndex >= 0 ? (isDate(cells[dateIndex]) ? cells[dateIndex].match(DATE_RE) : findDateInText(cells[dateIndex])?.[0].match(DATE_RE)) : null;
+    const timeMatch = timeIndex >= 0 ? findTimeInText(cells[timeIndex]) : (dateIndex >= 0 ? findTimeInText(cells[dateIndex]) : null);
+    const statusToken = statusCell?.match(/\b(?:APLAZADO|SUSPENDIDO)\b/i)?.[0];
+    const status = statusToken ? statusToken.toUpperCase() : (!timeMatch ? 'HORA PENDIENTE' : '');
+    const afterSchedule = timeIndex >= 0 ? timeIndex + 1 : (dateIndex >= 0 ? dateIndex + 1 : teamEnd + 1);
+    const venue = statusCell ? '' : clean(cells.slice(afterSchedule).filter(cell => cell !== statusCell).join(' '));
+    matches.push({ competition: section, homeTeam, awayTeam, date: dateMatch ? dateFromMatch(dateMatch, detectedYear) : '', time: timeMatch?.[0] || '', venue, ...(status ? { status } : {}), source: sourceName });
   }
-
   return dedupeMatches(matches);
 }
 
@@ -163,21 +232,27 @@ function parseReaderRows(source, sourceName, fallbackYear) {
 
     const dateMatch = findDateInText(line);
     const timeMatch = findTimeInText(line);
-    if (!dateMatch || !timeMatch) {
-      if (line && !isTableHeader(line)) section = clean(line.replace(/^\|\s*|\s*\|$/g, ''));
+    const normalizedDateMatch = dateMatch ? dateMatch[0].match(DATE_RE) : null;
+    const statusMatch = line.match(/\b(APLAZADO|SUSPENDIDO)\b/i);
+    if (!dateMatch && !statusMatch) {
+      if (isCompetitionHeading(line)) section = cleanCompetitionHeading(line.replace(/^\|\s*|\s*\|$/g, ''));
       continue;
     }
 
-    const dateIndex = line.indexOf(dateMatch[0]);
-    const timeIndex = line.indexOf(timeMatch[0], dateIndex + dateMatch[0].length);
-    if (dateIndex < 0 || timeIndex < 0) continue;
+    const dateIndex = dateMatch ? line.indexOf(dateMatch[0]) : -1;
+    const timeIndex = timeMatch && dateIndex >= 0 ? line.indexOf(timeMatch[0], dateIndex + dateMatch[0].length) : -1;
+    const statusIndex = statusMatch ? statusMatch.index : -1;
+    const teamEnd = dateIndex >= 0 ? dateIndex : statusIndex;
+    const prefix = line.slice(0, teamEnd).trim();
+    const suffixStart = timeIndex >= 0 ? timeIndex + timeMatch[0].length : (dateIndex >= 0 ? dateIndex + dateMatch[0].length : statusIndex + statusMatch[0].length);
+    const suffix = line.slice(suffixStart).trim();
+    const [homeRaw, awayRaw] = splitTeams(prefix);
+    const homeTeam = clean(homeRaw.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''));
+    const awayTeam = clean(awayRaw.replace(/\b(?:APLAZADO|SUSPENDIDO)\b/ig, ''));
+    if (!homeTeam || !awayTeam || isDate(awayTeam) || isTableHeader(homeTeam)) continue;
 
-    const prefix = line.slice(0, dateIndex).trim();
-    const suffix = line.slice(timeIndex + timeMatch[0].length).trim();
-    const [homeTeam, awayTeam] = splitTeams(prefix);
-    if (!homeTeam || isTableHeader(homeTeam)) continue;
-
-    matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, detectedYear), time: timeMatch[0], venue: clean(suffix.replace(/^\|\s*|\s*\|$/g, '')), source: sourceName });
+    const status = statusMatch ? statusMatch[1].toUpperCase() : (!timeMatch ? 'HORA PENDIENTE' : '');
+    matches.push({ competition: section, homeTeam, awayTeam, date: normalizedDateMatch ? dateFromMatch(normalizedDateMatch, detectedYear) : '', time: timeMatch ? timeMatch[0] : '', venue: statusMatch ? '' : clean(suffix.replace(/^\|\s*|\s*\|$/g, '')), ...(status ? { status } : {}), source: sourceName });
   }
 
   return dedupeMatches(matches);
@@ -185,15 +260,18 @@ function parseReaderRows(source, sourceName, fallbackYear) {
 
 async function parsePdfBytes(bytes, sourceName) {
   const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
-  const matches = [];
+  const rows = [];
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
     const page = await pdf.getPage(pageNumber);
     const content = await page.getTextContent();
-    const rows = groupTextItems(content.items);
-    const sourceYear = extractYear(rows.map(row => row.text).join('\n'));
-    matches.push(...parsePdfRows(rows, sourceName, sourceYear));
+    rows.push(...groupTextItems(content.items));
   }
-  return dedupeMatches(matches);
+
+  // FAB prints the column headings and jornada year on the first page only.
+  // Parse all pages as one table so page breaks do not lose either value.
+  const sourceText = rows.map(row => row.text).join('\n');
+  const sourceYear = extractYear(sourceText);
+  return parsePdfRows(rows, sourceName, sourceYear);
 }
 
 export async function parsePdfFile(input, sourceName = '') {

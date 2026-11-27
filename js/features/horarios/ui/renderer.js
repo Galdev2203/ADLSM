@@ -15,8 +15,8 @@ export function renderMatches(container, matches, options = {}) {
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">🏀</div>
-        <h3>No hay partidos para este filtro</h3>
-        <p>Prueba otra selección o muestra todos los partidos.</p>
+        <h3>No se han encontrado partidos de La Salle Montemolín</h3>
+        <p>Prueba otra jornada o carga otro PDF de FAB.</p>
       </div>`;
     return;
   }
@@ -100,10 +100,15 @@ function renderTable(matches, selectedIds) {
     </tr></thead>
     <tbody>${matches.map(match => {
       const selected = selectedIds.has(match.id);
-      return `<tr class="selectable-row${selected ? ' selected' : ''}" data-match-id="${escapeHtml(match.id)}" tabindex="0" role="button" aria-pressed="${selected}">
-        <td class="selection-column"><label class="selection-check" title="Seleccionar partido"><input type="checkbox" data-select-checkbox="${escapeHtml(match.id)}" ${selected ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(match.homeTeam)} contra ${escapeHtml(match.awayTeam)}"><span></span></label></td>
-        <td>${escapeHtml(match.date)}</td>
-        <td>${escapeHtml(match.time)}</td>
+      const unselectable = ['APLAZADO', 'SUSPENDIDO'].includes(String(match.status || '').toUpperCase());
+      const rowAttributes = unselectable ? '' : `data-match-id="${escapeHtml(match.id)}" tabindex="0" role="button" aria-pressed="${selected}"`;
+      const checkboxAttributes = unselectable ? 'disabled aria-label="Partido aplazado o suspendido; no se puede seleccionar"' : `data-select-checkbox="${escapeHtml(match.id)}" ${selected ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(match.homeTeam)} contra ${escapeHtml(match.awayTeam)}"`;
+      const dateLabel = match.date || (unselectable ? match.status : '—');
+      const timeLabel = match.time || (match.status === 'HORA PENDIENTE' ? 'Hora pendiente' : '—');
+      return `<tr class="${unselectable ? 'unselectable-row' : `selectable-row${selected ? ' selected' : ''}`}" ${rowAttributes}>
+        <td class="selection-column"><label class="selection-check" title="${unselectable ? 'Partido no seleccionable' : 'Seleccionar partido'}"><input type="checkbox" ${checkboxAttributes}><span></span></label></td>
+        <td>${escapeHtml(dateLabel)}</td>
+        <td>${escapeHtml(timeLabel)}</td>
         <td>${escapeHtml(match.homeTeam)}</td>
         <td>${escapeHtml(match.awayTeam)}</td>
         <td>${escapeHtml(match.competition)}</td>

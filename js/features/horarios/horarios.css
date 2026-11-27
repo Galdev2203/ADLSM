@@ -499,6 +499,7 @@ body.modal-open{overflow:hidden}
 }
 
 .matches-table tbody tr:hover{background:#fafcff}
+.matches-table .unselectable-row{color:#778399;cursor:default}.selection-check input:disabled + span{border-color:#d6dde8;background:#f4f6f9;cursor:not-allowed}
 .matches-table .selection-column{width:48px;text-align:center}
 .selectable-row{cursor:pointer}
 .selectable-row.selected{background:#f3f7fe}

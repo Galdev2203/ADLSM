@@ -13,6 +13,26 @@ export function normalizeTeamName(name) {
  * Example: LA SALLE MONTEMOLIN A/B/C/D -> LA SALLE MONTEMOLIN.
  * Only a final single letter A-D is treated as a team suffix.
  */
+const LASALLE_TEAM_ROOTS = ['LA SALLE MONTEMOLIN', 'LA SALLE MONTEMOLIIN'];
+const LASALLE_TEAM_SUFFIX = /^(?:[1-3]|[A-D]|F|V)$/;
+
+/** True only for La Salle Montemolín, FAB's known spelling variant, and squad suffixes. */
+export function isLaSalleMontemolinTeam(name) {
+  const normalized = normalizeTeamName(name);
+  return LASALLE_TEAM_ROOTS.some(root => {
+    if (normalized === root) return true;
+    return normalized.startsWith(`${root} `) && LASALLE_TEAM_SUFFIX.test(normalized.slice(root.length).trim());
+  });
+}
+
+export function isLaSalleMontemolinMatch(match) {
+  return isLaSalleMontemolinTeam(match?.homeTeam) || isLaSalleMontemolinTeam(match?.awayTeam);
+}
+
+export function filterLaSalleMontemolinMatches(matches) {
+  return (Array.isArray(matches) ? matches : []).filter(isLaSalleMontemolinMatch);
+}
+
 export function normalizeTeamFamily(name) {
   return normalizeTeamName(name).replace(/\s+[ABCD]$/, '').trim();
 }
