@@ -78,6 +78,10 @@ function parsePdfRows(rows, sourceName, fallbackYear) {
       || findTimeInText(timeCellText)
       || (dateItem && findTimeInText(dateItem.text));
     const statusItem = row.items.find(item => /\b(?:APLAZADO|SUSPENDIDO)\b/i.test(item.text));
+    const venueStart = timeCellItems.length
+      ? Math.max(...timeCellItems.map(item => item.x + (item.width || 0))) + 4
+      : (timeColumn ? timeColumn.x + timeColumn.width + 4 : dateStart + 74);
+    const venueText = clean(row.items.filter(item => item.x >= venueStart).map(item => item.text).join(' '));
 
     if (!dateMatch || !timeMatch) {
       if (statusItem && header && homeTeam && awayTeam) {
@@ -89,11 +93,14 @@ function parsePdfRows(rows, sourceName, fallbackYear) {
       }
 
       if (dateMatch && header && homeTeam && awayTeam) {
-        const venueStart = timeCellItems.length
-          ? Math.max(...timeCellItems.map(item => item.x + (item.width || 0))) + 4
-          : (timeColumn ? timeColumn.x + timeColumn.width + 4 : dateStart + 74);
-        const venueText = clean(row.items.filter(item => item.x >= venueStart).map(item => item.text).join(' '));
         matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, fallbackYear), time: timeMatch?.[0] || '', venue: venueText, ...(timeMatch ? {} : { status: 'HORA PENDIENTE' }), source: sourceName });
+        continue;
+      }
+
+      // Some FAB rows leave both date and time blank without marking the game
+      // as postponed. Keep these fixtures when the court column is populated.
+      if (header && homeTeam && awayTeam && venueText && !isCompetitionHeading(row.text)) {
+        matches.push({ competition: section, homeTeam, awayTeam, date: '', time: '', venue: venueText, source: sourceName });
         continue;
       }
 
@@ -107,14 +114,36 @@ function parsePdfRows(rows, sourceName, fallbackYear) {
     }
 
     if (!homeTeam || !awayTeam || isTableHeader(homeTeam)) continue;
-    const venueStart = timeCellItems.length
-      ? Math.max(...timeCellItems.map(item => item.x + (item.width || 0))) + 4
-      : timeItem.x + (timeItem.width || 30) + 4;
-    const venueText = clean(row.items.filter(item => item.x >= venueStart).map(item => item.text).join(' '));
     matches.push({ competition: section, homeTeam, awayTeam, date: dateFromMatch(dateMatch, fallbackYear), time: timeMatch?.[0] || '', venue: venueText, source: sourceName });
   }
 
   return dedupeMatches(matches);
+}
+
+function parseUnscheduledTableRow(cells, timeIndex, section, sourceName) {
+  const joined = cells.join(' ');
+  if (isCompetitionHeading(joined) || isCompetitionGroup(cells[1] || '')) return null;
+
+  const teamEnd = timeIndex >= 0 ? timeIndex : cells.length;
+  const teams = cells.slice(0, teamEnd).filter(cell => !isTime(cell)).map(clean).filter(Boolean);
+  const homeTeam = teams[0] || '';
+  const awayTeam = teams[1] || '';
+  if (!homeTeam || !awayTeam) return null;
+
+  const hasScheduleDetails = timeIndex >= 0 || cells.slice(2).some(cell => clean(cell));
+  if (!hasScheduleDetails) return null;
+
+  const venueStart = timeIndex >= 0 ? timeIndex + 1 : 2;
+  const venue = clean(cells.slice(venueStart).join(' '));
+  return {
+    competition: section,
+    homeTeam,
+    awayTeam,
+    date: '',
+    time: timeIndex >= 0 ? findTimeInText(cells[timeIndex])?.[0] || '' : '',
+    venue,
+    source: sourceName
+  };
 }
 
 function parseHtmlTables(source, sourceName, fallbackYear) {
@@ -137,6 +166,9 @@ function parseHtmlTables(source, sourceName, fallbackYear) {
       if (isCompetitionHeading(joined)) {
         const headingCells = cells.slice(0, -1).filter(cell => !isCompetitionGroup(cell));
         section = cleanCompetitionHeading(headingCells.join(' ') || joined);
+      } else {
+        const pending = parseUnscheduledTableRow(cells, timeIndex, section, sourceName);
+        if (pending) matches.push(pending);
       }
       continue;
     }
@@ -185,6 +217,9 @@ function parseMarkdownTables(source, sourceName, fallbackYear) {
       if (isCompetitionHeading(joined)) {
         const headingCells = cells.slice(0, -1).filter(cell => !isCompetitionGroup(cell));
         section = cleanCompetitionHeading(headingCells.join(' ') || joined);
+      } else {
+        const pending = parseUnscheduledTableRow(cells, timeIndex, section, sourceName);
+        if (pending) matches.push(pending);
       }
       continue;
     }
@@ -215,6 +250,55 @@ function splitTeams(prefix) {
   return [clean(value), ''];
 }
 
+function parseEmbeddedLaSalleRow(suffix, previousHomeTeam, section, sourceName, sourceYear) {
+  const teamMatch = /\bLA\s+SALLE\s+(?:MONTEMOLIN|MONTEMOLIIN)(?:\s+(?:\d+|[A-D]|F|V)(?=\s|$))?/i.exec(suffix);
+  if (!teamMatch) return null;
+
+  const beforeTeam = suffix.slice(0, teamMatch.index);
+  const afterTeam = suffix.slice(teamMatch.index + teamMatch[0].length);
+  const dateText = findDateInText(afterTeam);
+  if (dateText) {
+    const dateIndex = afterTeam.indexOf(dateText[0]);
+    const afterDate = afterTeam.slice(dateIndex + dateText[0].length);
+    const timeText = findTimeInText(afterDate);
+    const dateMatch = dateText[0].match(DATE_RE);
+    if (timeText && dateMatch) {
+      const timeIndex = afterDate.indexOf(timeText[0]);
+      let homeTeam = clean(beforeTeam);
+      let previousVenue = clean(beforeTeam);
+      if (previousHomeTeam && homeTeam.toUpperCase().startsWith(`${previousHomeTeam.toUpperCase()} `)) {
+        homeTeam = clean(homeTeam.slice(previousHomeTeam.length));
+        previousVenue = previousHomeTeam;
+      }
+      if (homeTeam) {
+        const afterTime = afterDate.slice(timeIndex + timeText[0].length);
+        return {
+          match: {
+            competition: section,
+            homeTeam,
+            awayTeam: clean(teamMatch[0]),
+            date: dateFromMatch(dateMatch, sourceYear),
+            time: timeText[0],
+            venue: clean(afterTime),
+            source: sourceName
+          },
+          previousVenue
+        };
+      }
+    }
+  }
+
+  const cells = suffix.split(/\s{2,}/).map(clean).filter(Boolean);
+  const teamCellIndex = cells.findIndex(cell => /\bLA\s+SALLE\s+(?:MONTEMOLIN|MONTEMOLIIN)\b/i.test(cell));
+  if (teamCellIndex < 0) return null;
+  const teamCell = cells[teamCellIndex];
+  const localIndex = teamCell.search(/\bLA\s+SALLE\s+(?:MONTEMOLIN|MONTEMOLIIN)\b/i);
+  const previousVenue = clean(teamCell.slice(0, localIndex));
+  cells[teamCellIndex] = teamCell.slice(localIndex);
+  const match = parseUnscheduledTableRow(cells.slice(teamCellIndex), -1, section, sourceName);
+  return match ? { match, previousVenue } : null;
+}
+
 function parseReaderRows(source, sourceName, fallbackYear) {
   const rawLines = String(source || '').replace(/\r/g, '').split('\n').map(line => line.trimEnd()).filter(line => line.trim());
   const detectedYear = extractYear(source, fallbackYear);
@@ -236,6 +320,11 @@ function parseReaderRows(source, sourceName, fallbackYear) {
     const statusMatch = line.match(/\b(APLAZADO|SUSPENDIDO)\b/i);
     if (!dateMatch && !statusMatch) {
       if (isCompetitionHeading(line)) section = cleanCompetitionHeading(line.replace(/^\|\s*|\s*\|$/g, ''));
+      else {
+        const cells = line.split(/\s{2,}/).map(clean).filter(Boolean);
+        const pending = parseUnscheduledTableRow(cells, -1, section, sourceName);
+        if (pending) matches.push(pending);
+      }
       continue;
     }
 
@@ -253,6 +342,11 @@ function parseReaderRows(source, sourceName, fallbackYear) {
 
     const status = statusMatch ? statusMatch[1].toUpperCase() : (!timeMatch ? 'HORA PENDIENTE' : '');
     matches.push({ competition: section, homeTeam, awayTeam, date: normalizedDateMatch ? dateFromMatch(normalizedDateMatch, detectedYear) : '', time: timeMatch ? timeMatch[0] : '', venue: statusMatch ? '' : clean(suffix.replace(/^\|\s*|\s*\|$/g, '')), ...(status ? { status } : {}), source: sourceName });
+    const embedded = parseEmbeddedLaSalleRow(suffix, homeTeam, section, sourceName, detectedYear);
+    if (embedded) {
+      matches[matches.length - 1].venue = embedded.previousVenue || matches[matches.length - 1].venue;
+      matches.push(embedded.match);
+    }
   }
 
   return dedupeMatches(matches);

@@ -1,5 +1,5 @@
 import { supabase } from './js/core/supabase.js';
-import { initDashboard } from './js/dashboard/dashboard.js?v=20261101-10';
+import { initDashboard } from './js/dashboard/dashboard.js?v=20261205-3';
 
 const app = document.querySelector('#app');
 

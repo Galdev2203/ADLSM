@@ -10,11 +10,11 @@ export function normalizeTeamName(name) {
 
 /**
  * Returns the club/family name behind a FAB team variant.
- * Example: LA SALLE MONTEMOLIN A/B/C/D -> LA SALLE MONTEMOLIN.
- * Only a final single letter A-D is treated as a team suffix.
+ * Example: LA SALLE MONTEMOLIN 1/2/3/4 or A/B/C/D -> LA SALLE MONTEMOLIN.
+ * Only a final single squad suffix is treated as a team variant.
  */
 const LASALLE_TEAM_ROOTS = ['LA SALLE MONTEMOLIN', 'LA SALLE MONTEMOLIIN'];
-const LASALLE_TEAM_SUFFIX = /^(?:[1-3]|[A-D]|F|V)$/;
+const LASALLE_TEAM_SUFFIX = /^(?:\d+|[A-D]|F|V)$/;
 
 /** True only for La Salle Montemolín, FAB's known spelling variant, and squad suffixes. */
 export function isLaSalleMontemolinTeam(name) {

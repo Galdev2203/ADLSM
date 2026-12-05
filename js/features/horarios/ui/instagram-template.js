@@ -1,23 +1,26 @@
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const MAX_MATCHES_PER_PAGE = 8;
-const CONTENT_TOP = 270;
-const CONTENT_BOTTOM = 1818;
-const ROW_HEIGHT = 156;
+const CONTENT_TOP = 304;
+const CONTENT_BOTTOM = 1720;
+const MAX_ROW_HEIGHT = 196;
 const MAX_CUSTOM_GAP = 120;
 const DEFAULT_CUSTOM_GAP = 28;
 
 const LOGO_MANIFEST_URL = 'assets/logos/manifest.json';
+const DISPLAY_FONT_URL = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,700&display=swap';
 const CUSTOM_LOGOS_KEY = 'adlsm.template.customLogos.v2';
 const LOGO_SELECTIONS_KEY = 'adlsm.template.logoSelections.v3';
 
-const COLORS = { blue: '#174a9a', yellow: '#ffe000', white: '#fff', soft: '#f7f8fb' };
-const FONT = 'Arial Black, Arial, Helvetica, sans-serif';
+const COLORS = { blue: '#1554b4', yellow: '#ffdf00', white: '#fff', soft: '#f7f8fb' };
+const TITLE_FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
+const BLOCK_FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 const DEFAULT_TEMPLATE = { title: 'HORARIOS BALONCESTO', subtitle: 'FEDERADOS' };
 
 const imageCache = new Map();
 let manifestLogos = null;
 let manifestPromise = null;
+let displayFontPromise = null;
 
 export function getTemplatePages(matches = []) {
   const safe = Array.isArray(matches) ? matches : [];
@@ -39,6 +42,7 @@ export async function createTemplateCanvas(matches = [], template = DEFAULT_TEMP
 }
 
 export async function drawTemplate(canvas, matches = [], template = DEFAULT_TEMPLATE, logos = null) {
+  await ensureDisplayFont();
   const ctx = canvas?.getContext?.('2d');
   if (!ctx) throw new Error('El navegador no ha podido crear el lienzo de la plantilla.');
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -48,25 +52,55 @@ export async function drawTemplate(canvas, matches = [], template = DEFAULT_TEMP
   const count = Math.min(Array.isArray(matches) ? matches.length : 0, MAX_MATCHES_PER_PAGE);
   if (count) {
     const available = CONTENT_BOTTOM - CONTENT_TOP;
-    const total = count * ROW_HEIGHT;
+    const rowHeight = rowHeightForCount(count);
+    const total = count * rowHeight;
     const { mode, customGap } = getDistributionSettings(count);
     const gap = getMatchGap(mode, customGap, count, available, total);
     const options = logos || await getLogoOptions();
     const imgs = await Promise.all(matches.slice(0, count).map(match => Promise.all([
-      loadImage(resolveLogoSource(match.homeLogo, match.homeTeam, true, options)),
-      loadImage(resolveLogoSource(match.awayLogo, match.awayTeam, false, options))
+      loadImage(resolveLogoSource(match.homeLogo, match.homeTeam, options)),
+      loadImage(resolveLogoSource(match.awayLogo, match.awayTeam, options))
     ])));
     for (let i = 0; i < count; i++) {
-      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (ROW_HEIGHT + gap), ROW_HEIGHT, imgs[i]?.[0], imgs[i]?.[1]);
+      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (rowHeight + gap), imgs[i]?.[0], imgs[i]?.[1]);
     }
   }
-  drawFooter(ctx);
   return canvas;
+}
+
+async function ensureDisplayFont() {
+  if (!displayFontPromise) {
+    displayFontPromise = (async () => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = DISPLAY_FONT_URL;
+      document.head.appendChild(link);
+      await Promise.race([
+        new Promise(resolve => {
+          link.addEventListener('load', resolve, { once: true });
+          link.addEventListener('error', resolve, { once: true });
+        }),
+        new Promise(resolve => setTimeout(resolve, 3000))
+      ]);
+      try {
+        await Promise.all([
+          document.fonts.load('700 32px "Barlow Condensed"'),
+          document.fonts.load('600 24px "Barlow Condensed"')
+        ]);
+      } catch {}
+    })();
+  }
+  await displayFontPromise;
+}
+
+function rowHeightForCount(count) {
+  if (!count) return MAX_ROW_HEIGHT;
+  return Math.min(MAX_ROW_HEIGHT, Math.floor((CONTENT_BOTTOM - CONTENT_TOP) / count));
 }
 
 function maxGap(count) {
   if (count <= 1) return 0;
-  return Math.max(0, Math.min(MAX_CUSTOM_GAP, Math.floor((CONTENT_BOTTOM - CONTENT_TOP - count * ROW_HEIGHT) / (count - 1))));
+  return Math.max(0, Math.min(MAX_CUSTOM_GAP, Math.floor((CONTENT_BOTTOM - CONTENT_TOP - count * rowHeightForCount(count)) / (count - 1))));
 }
 
 function getDistributionSettings(count) {
@@ -164,21 +198,21 @@ function drawHeader(ctx, template) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = COLORS.yellow;
-  const lines = fitTitleLines(ctx, title.toUpperCase(), 830);
-  const size = lines.length === 1 ? 72 : 61;
-  ctx.font = `italic 900 ${size}px ${FONT}`;
-  const lh = size * .9;
-  const start = lines.length === 1 ? 82 : 61;
+  const lines = fitTitleLines(ctx, title.toUpperCase(), 760);
+  const size = 84;
+  ctx.font = `italic 700 ${size}px ${TITLE_FONT}`;
+  const lh = 78;
+  const start = lines.length === 1 ? 112 : 88;
   lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, start + i * lh));
-  const sy = lines.length === 1 ? 151 : 177;
+  const sy = lines.length === 1 ? 176 : 204;
   ctx.fillStyle = COLORS.white;
   ctx.fillRect(126, sy, 828, 54);
   ctx.fillStyle = COLORS.blue;
-  fitText(ctx, sub.toUpperCase(), WIDTH / 2, sy + 27, 760, 28, 8, 900);
+  fitText(ctx, sub.toUpperCase(), WIDTH / 2, sy + 27, 760, 34, 20, 600, TITLE_FONT);
 }
 
 function fitTitleLines(ctx, text, max) {
-  ctx.font = `italic 900 64px ${FONT}`;
+  ctx.font = `italic 700 84px ${TITLE_FONT}`;
   if (ctx.measureText(text).width <= max) return [text];
   const words = text.split(' '), lines = [];
   let cur = '';
@@ -191,35 +225,27 @@ function fitTitleLines(ctx, text, max) {
   return lines.slice(0, 2);
 }
 
-function drawMatch(ctx, match, y, row, homeImg, awayImg) {
-  const x = 218, w = 644, cy = y + 62, cx = WIDTH / 2, cardY = y + 8, cardH = 108, logoR = 66, timeR = 56;
-  roundRect(ctx, x, cardY, w, cardH, 27, COLORS.white);
-  ctx.fillStyle = COLORS.yellow;
-  ctx.fillRect(x + 32, cardY, w - 64, 7);
-  drawBadge(ctx, 188, cy, logoR, homeImg, true);
-  drawBadge(ctx, 892, cy, logoR, awayImg, false);
-  drawTeamName(ctx, match.homeTeam, 305, cy, 165, false);
-  drawTeamName(ctx, match.awayTeam, 775, cy, 165, true);
-  ctx.beginPath();
-  ctx.arc(cx, cy, timeR, 0, Math.PI * 2);
-  ctx.fillStyle = COLORS.yellow;
-  ctx.fill();
+function drawMatch(ctx, match, y, homeImg, awayImg) {
+  const x = 124, w = 832, cardY = y + 14, cardH = 122, cy = y + 75, cx = WIDTH / 2, logoR = 73;
+  roundRect(ctx, x, cardY, w, cardH, 61, COLORS.white, COLORS.yellow, 8);
+  drawBadge(ctx, 184, cy, logoR, homeImg, true, match.homeTeam);
+  drawBadge(ctx, 896, cy, logoR, awayImg, false, match.awayTeam);
+  drawTeamName(ctx, match.homeTeam, 367, cy, 186);
+  drawTeamName(ctx, match.awayTeam, 713, cy, 186);
+  roundRect(ctx, cx - 64, cy - 61, 128, 122, 24, COLORS.yellow);
   ctx.fillStyle = COLORS.blue;
-  fitText(ctx, match.time || '--:--', cx, cy - 8, 100, 29, 9, 900);
-  fitText(ctx, formatDay(match.date), cx, cy + 22, 100, 12, 8, 900);
-  const info = `${clean(match.competition) || 'COMPETICIÓN'}${match.venue ? ` / ${clean(match.venue)}` : ''}`;
-  const pw = Math.min(700, Math.max(330, measurePill(ctx, info)));
-  roundRect(ctx, cx - pw / 2, cardY + 104, pw, 43, 21, COLORS.yellow);
+  fitText(ctx, match.time || '--:--', cx, cy - 15, 116, 40, 26, 700, TITLE_FONT);
+  fitText(ctx, formatDay(match.date), cx, cy + 25, 116, 18, 12, 600);
+  const competition = compactCompetition(match.competition);
+  const info = `${competition}${match.venue ? ` / ${clean(match.venue)}` : ''}`;
+  const pw = Math.min(760, Math.max(380, measurePill(ctx, info)));
+  roundRect(ctx, cx - pw / 2, y + 130, pw, 42, 21, COLORS.yellow);
   ctx.fillStyle = COLORS.blue;
-  fitText(ctx, info.toUpperCase(), cx, cardY + 126, pw - 26, 14, 7, 900);
+  fitText(ctx, info.toUpperCase(), cx, y + 151, pw - 32, 21, 12, 600);
 }
 
-function drawBadge(ctx, x, y, r, img, isHome) {
+function drawBadge(ctx, x, y, r, img, isHome, teamName) {
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y, r + 8, 0, Math.PI * 2);
-  ctx.fillStyle = COLORS.white;
-  ctx.fill();
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.clip();
@@ -231,63 +257,80 @@ function drawBadge(ctx, x, y, r, img, isHome) {
     ctx.fillStyle = isHome ? COLORS.blue : COLORS.soft;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.fillStyle = isHome ? COLORS.yellow : COLORS.blue;
-    fitText(ctx, 'LOGO', x, y, 80, 20, 8, 900);
+    fitText(ctx, teamInitials(teamName), x, y, r * 1.55, 42, 20, 900);
   }
   ctx.restore();
 }
 
-function drawTeamName(ctx, value, x, y, maxWidth, right) {
+function teamInitials(value) {
+  const words = clean(value).split(/\s+/).filter(Boolean);
+  return words.slice(0, 3).map(word => word[0]).join('') || 'CB';
+}
+
+function compactCompetition(value) {
+  let text = clean(value).replace(/\s+GR(?:UPO)?\.?\s+.*/i, '').trim();
+  if (!text) text = clean(value) || 'COMPETICIÓN';
+  return text;
+}
+
+function drawTeamName(ctx, value, x, y, maxWidth) {
   const text = clean(value) || 'SIN EQUIPO';
-  let size = 24, lines = [];
-  while (size >= 16) {
-    ctx.font = `900 ${size}px ${FONT}`;
-    lines = wrap(ctx, text, maxWidth, 2);
-    if (lines.every(line => ctx.measureText(line).width <= maxWidth)) break;
+  let size = 29, lines = [];
+  while (size >= 13) {
+    ctx.font = `600 ${size}px ${BLOCK_FONT}`;
+    lines = wrap(ctx, text, maxWidth);
+    if (lines.every(line => ctx.measureText(line).width <= maxWidth) && lines.length * size * 1.08 <= 104) break;
     size--;
   }
   ctx.fillStyle = COLORS.blue;
-  ctx.textAlign = right ? 'right' : 'left';
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const lh = size * 1.08;
   const start = y - (lines.length - 1) * lh / 2;
   lines.forEach((line, i) => ctx.fillText(line, x, start + i * lh));
 }
 
-function wrap(ctx, text, max, limit) {
-  const words = text.split(/\s+/).filter(Boolean), lines = [];
+function wrap(ctx, text, max) {
+  const words = text.replace(/-/g, '- ').split(/\s+/).filter(Boolean), lines = [];
   let cur = '';
   for (const word of words) {
+    if (ctx.measureText(word).width > max) {
+      if (cur) { lines.push(cur); cur = ''; }
+      let part = '';
+      for (const char of word) {
+        if (part && ctx.measureText(part + char).width > max) { lines.push(part); part = char; }
+        else part += char;
+      }
+      cur = part;
+      continue;
+    }
     const next = cur ? `${cur} ${word}` : word;
     if (ctx.measureText(next).width <= max || !cur) cur = next;
     else { lines.push(cur); cur = word; }
   }
   if (cur) lines.push(cur);
-  if (lines.length <= limit) return lines;
-  const out = lines.slice(0, limit);
-  let last = out[limit - 1];
-  while (last.length > 3 && ctx.measureText(`${last}…`).width > max) last = last.slice(0, -1);
-  out[limit - 1] = `${last}…`;
-  return out;
+  return lines;
 }
 
-function fitText(ctx, text, x, y, max, start, min = 8, weight = 800) {
+function fitText(ctx, text, x, y, max, start, min = 8, weight = 600, font = BLOCK_FONT) {
   let size = start;
   while (size > min) {
-    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.font = `${weight} ${size}px ${font}`;
     if (ctx.measureText(text).width <= max) break;
     size--;
   }
+  ctx.font = `${weight} ${size}px ${font}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y);
 }
 
 function measurePill(ctx, text) {
-  ctx.font = `900 14px ${FONT}`;
-  return ctx.measureText(text.toUpperCase()).width + 52;
+  ctx.font = `600 20px ${BLOCK_FONT}`;
+  return ctx.measureText(text.toUpperCase()).width + 64;
 }
 
-function roundRect(ctx, x, y, w, h, r, fill) {
+function roundRect(ctx, x, y, w, h, r, fill, stroke = null, lineWidth = 1) {
   ctx.beginPath();
   const q = Math.min(r, w / 2, h / 2);
   ctx.moveTo(x + q, y);
@@ -298,27 +341,26 @@ function roundRect(ctx, x, y, w, h, r, fill) {
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
-}
-
-function drawFooter(ctx) {
-  const y = 1838;
-  ctx.strokeStyle = COLORS.yellow;
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(110, y); ctx.lineTo(285, y); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(795, y); ctx.lineTo(970, y); ctx.stroke();
-  ctx.fillStyle = COLORS.white;
-  ctx.font = `500 18px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('MÁS QUE UN CLUB', 540, y);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
 }
 
 function clean(value) { return String(value ?? '').replace(/\s+/g, ' ').trim(); }
 function norm(value) { return clean(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 function formatDay(value) {
+  const text = clean(value).toLowerCase();
   const days = { lunes: 'LUNES', martes: 'MARTES', miércoles: 'MIÉRCOLES', miercoles: 'MIÉRCOLES', jueves: 'JUEVES', viernes: 'VIERNES', sábado: 'SÁBADO', sabado: 'SÁBADO', domingo: 'DOMINGO' };
-  return days[clean(value).toLowerCase()] || clean(value).toUpperCase();
+  if (days[text]) return days[text];
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  const european = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  const parts = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : european ? [Number(european[3]), Number(european[2]), Number(european[1])] : null;
+  if (!parts) return '';
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  if (date.getUTCFullYear() !== parts[0] || date.getUTCMonth() !== parts[1] - 1 || date.getUTCDate() !== parts[2]) return '';
+  return ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'][date.getUTCDay()];
 }
 
 function customLogos() {
@@ -344,13 +386,12 @@ function saveSelection(key, side, id) {
 
 function editorKey(item) { return item.dataset.matchId || item.dataset.index; }
 
-function resolveLogoSource(id, team, isHome, options) {
-  const selected = id || defaultLogo(team, isHome, options);
+function resolveLogoSource(id, team, options) {
+  const selected = id || defaultLogo(team, options);
   return options.find(option => option.id === selected)?.src || null;
 }
 
-function defaultLogo(team, isHome, options) {
-  if (!isHome) return '';
+function defaultLogo(team, options) {
   const name = norm(team);
   return options.find(option => option.aliases?.some(alias => name.includes(norm(alias))))?.id || '';
 }
@@ -384,8 +425,8 @@ function ensureLogoPickers(logos) {
     const key = editorKey(item);
     const home = fields.querySelector('input[data-key="homeTeam"]')?.value || '';
     const away = fields.querySelector('input[data-key="awayTeam"]')?.value || '';
-    const homeSelected = selection(key, 'home') || defaultLogo(home, true, logos);
-    const awaySelected = selection(key, 'away') || defaultLogo(away, false, logos);
+    const homeSelected = selection(key, 'home') || defaultLogo(home, logos);
+    const awaySelected = selection(key, 'away') || defaultLogo(away, logos);
     item.dataset.logoHome = homeSelected;
     item.dataset.logoAway = awaySelected;
     const wrap = document.createElement('div');

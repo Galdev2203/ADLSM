@@ -3,7 +3,7 @@ import { initCalendariosFederados } from '../features/calendarios-federados/cont
 import { CALENDARIOS_ESCOLARES_VIEW } from '../features/calendarios-escolares/view.js?v=20261101-1';
 import { initCalendariosEscolares } from '../features/calendarios-escolares/controller.js?v=20261101-1';
 import { HORARIOS_VIEW } from '../features/horarios/view.js?v=20261101-1';
-import { initHorarios } from '../features/horarios/controller.js?v=20261101-9';
+import { initHorarios } from '../features/horarios/controller.js?v=20261205-3';
 import { initPerfil } from '../features/perfil/profile.js';
 import { TEMPORADAS_VIEW } from '../features/temporadas/view.js';
 import { initTemporadas } from '../features/temporadas/controller.js?v=20260926-4';

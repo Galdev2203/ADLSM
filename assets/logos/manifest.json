@@ -1,3 +1,10 @@
 {
-  "logos": []
+  "logos": [
+    {
+      "id": "adlsm",
+      "name": "AD La Salle Montemolín",
+      "src": "assets/logos/ADLSM.jpg",
+      "aliases": ["LA SALLE MONTEMOLIN", "ADLSM"]
+    }
+  ]
 }
