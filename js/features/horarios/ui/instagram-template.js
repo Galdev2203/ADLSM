@@ -1,9 +1,11 @@
+import { createTemplateCanvas as createTemplateOneCanvas } from './instagram-template-v1.js?v=20261205-1';
+
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const MAX_MATCHES_PER_PAGE = 8;
-const CONTENT_TOP = 304;
-const CONTENT_BOTTOM = 1720;
-const MAX_ROW_HEIGHT = 196;
+const CONTENT_TOP = 286;
+const CONTENT_BOTTOM = 1760;
+const MAX_ROW_HEIGHT = 260;
 const MAX_CUSTOM_GAP = 120;
 const DEFAULT_CUSTOM_GAP = 28;
 
@@ -11,8 +13,9 @@ const LOGO_MANIFEST_URL = 'assets/logos/manifest.json';
 const DISPLAY_FONT_URL = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,700&display=swap';
 const CUSTOM_LOGOS_KEY = 'adlsm.template.customLogos.v2';
 const LOGO_SELECTIONS_KEY = 'adlsm.template.logoSelections.v3';
+const TEMPLATE_DESIGN_KEY = 'adlsm.template.design.v1';
 
-const COLORS = { blue: '#1554b4', yellow: '#ffdf00', white: '#fff', soft: '#f7f8fb' };
+const COLORS = { navy: '#071a36', blue: '#1554b4', yellow: '#ffdf00', white: '#fff', soft: '#f7f8fb', ink: '#102544', muted: '#64738a' };
 const TITLE_FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 const BLOCK_FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 const DEFAULT_TEMPLATE = { title: 'HORARIOS BALONCESTO', subtitle: 'FEDERADOS' };
@@ -31,6 +34,7 @@ export function getTemplatePages(matches = []) {
 
 export async function createTemplateCanvas(matches = [], template = DEFAULT_TEMPLATE) {
   ensureDistributionControls();
+  if (getTemplateDesign() === '1') return createTemplateOneCanvas(matches, template);
   syncDistributionControlLimit(Math.min(matches.length, MAX_MATCHES_PER_PAGE));
   const logos = await getLogoOptions();
   ensureLogoPickers(logos);
@@ -62,7 +66,7 @@ export async function drawTemplate(canvas, matches = [], template = DEFAULT_TEMP
       loadImage(resolveLogoSource(match.awayLogo, match.awayTeam, options))
     ])));
     for (let i = 0; i < count; i++) {
-      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (rowHeight + gap), imgs[i]?.[0], imgs[i]?.[1]);
+      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (rowHeight + gap), rowHeight, imgs[i]?.[0], imgs[i]?.[1]);
     }
   }
   return canvas;
@@ -124,13 +128,15 @@ function ensureDistributionControls() {
   if (!header?.parentNode) return;
   const style = document.createElement('style');
   style.id = 'templateDistributionStyles';
-  style.textContent = `.template-distribution-controls{margin-top:14px;padding:12px;border:1px solid #dfe6f0;border-radius:12px;background:#f7f9fc}.template-distribution-title{display:grid;gap:3px;margin-bottom:10px;color:#263b60}.template-distribution-title strong{font-size:12px}.template-distribution-title span{font-size:11px;color:#68758a}.template-distribution-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr);gap:10px}.template-distribution-fields select{width:100%;min-height:38px;padding:8px;border:1px solid #d7deea;border-radius:8px;background:#fff}.template-distribution-fields input[type=range]{width:100%;accent-color:#2455a4}@media(max-width:680px){.template-distribution-fields{grid-template-columns:1fr}}`;
+  style.textContent = `.template-distribution-controls{margin-top:14px;padding:12px;border:1px solid #dfe6f0;border-radius:12px;background:#f7f9fc}.template-design-control{display:grid;gap:6px;margin-bottom:14px;color:#263b60;font-size:12px;font-weight:800}.template-design-control select,.template-distribution-fields select{width:100%;min-height:38px;padding:8px;border:1px solid #d7deea;border-radius:8px;background:#fff;color:#263b60}.template-distribution-title{display:grid;gap:3px;margin-bottom:10px;color:#263b60}.template-distribution-title strong{font-size:12px}.template-distribution-title span{font-size:11px;color:#68758a}.template-distribution-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr);gap:10px}.template-distribution-fields input[type=range]{width:100%;accent-color:#2455a4}@media(max-width:680px){.template-distribution-fields{grid-template-columns:1fr}}`;
   document.head.appendChild(style);
   const wrap = document.createElement('div');
   wrap.className = 'template-distribution-controls';
-  wrap.innerHTML = '<div class="template-distribution-title"><strong>Distribución de partidos</strong><span>El límite se adapta automáticamente al número de partidos.</span></div><div class="template-distribution-fields"><label class="editor-field"><span>Posición</span><select id="templateDistributionMode"><option value="top">Juntos arriba</option><option value="equal">Distribuir equitativamente</option><option value="custom">Separación personalizada</option></select></label><label class="editor-field" id="templateDistributionGapField"><span>Separación <output id="templateDistributionGapValue">0 px</output></span><input id="templateDistributionGap" type="range" min="0" max="120" value="28"></label></div>';
+  wrap.innerHTML = '<label class="template-design-control">Plantilla<select id="templateDesignMode"><option value="1">Plantilla 1 · Publicada en Git</option><option value="2">Plantilla 2 · Azul</option></select></label><div class="template-distribution-title"><strong>Distribución de partidos</strong><span>El límite se adapta automáticamente al número de partidos.</span></div><div class="template-distribution-fields"><label class="editor-field"><span>Posición</span><select id="templateDistributionMode"><option value="equal" selected>Distribuir equitativamente</option><option value="top">Juntos arriba</option><option value="custom">Separación personalizada</option></select></label><label class="editor-field" id="templateDistributionGapField"><span>Separación <output id="templateDistributionGapValue">0 px</output></span><input id="templateDistributionGap" type="range" min="0" max="120" value="28"></label></div>';
   header.parentNode.insertBefore(wrap, header);
   const mode = wrap.querySelector('#templateDistributionMode');
+  const design = wrap.querySelector('#templateDesignMode');
+  design.value = getTemplateDesign();
   const gap = wrap.querySelector('#templateDistributionGap');
   const field = wrap.querySelector('#templateDistributionGapField');
   const refresh = () => {
@@ -141,7 +147,16 @@ function ensureDistributionControls() {
   };
   mode.addEventListener('change', refresh);
   gap.addEventListener('input', refresh);
+  design.addEventListener('change', () => {
+    try { localStorage.setItem(TEMPLATE_DESIGN_KEY, design.value); } catch {}
+    document.dispatchEvent(new CustomEvent('template-design-change'));
+  });
   refresh();
+}
+
+function getTemplateDesign() {
+  try { return localStorage.getItem(TEMPLATE_DESIGN_KEY) === '1' ? '1' : '2'; }
+  catch { return '2'; }
 }
 
 function syncDistributionControlLimit(count = null) {
@@ -190,6 +205,18 @@ async function drawBackground(ctx) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
   }
+  const shade = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+  shade.addColorStop(0, 'rgba(5, 23, 50, .72)');
+  shade.addColorStop(.52, 'rgba(7, 26, 54, .58)');
+  shade.addColorStop(1, 'rgba(5, 18, 40, .78)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  const glow = ctx.createRadialGradient(850, 150, 10, 850, 150, 760);
+  glow.addColorStop(0, 'rgba(50, 105, 176, .32)');
+  glow.addColorStop(1, 'rgba(50, 105, 176, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
 }
 
 function drawHeader(ctx, template) {
@@ -197,22 +224,24 @@ function drawHeader(ctx, template) {
   const sub = clean(template?.subtitle) || DEFAULT_TEMPLATE.subtitle;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = COLORS.yellow;
-  const lines = fitTitleLines(ctx, title.toUpperCase(), 760);
-  const size = 84;
-  ctx.font = `italic 700 ${size}px ${TITLE_FONT}`;
-  const lh = 78;
-  const start = lines.length === 1 ? 112 : 88;
-  lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, start + i * lh));
-  const sy = lines.length === 1 ? 176 : 204;
   ctx.fillStyle = COLORS.white;
-  ctx.fillRect(126, sy, 828, 54);
-  ctx.fillStyle = COLORS.blue;
-  fitText(ctx, sub.toUpperCase(), WIDTH / 2, sy + 27, 760, 34, 20, 600, TITLE_FONT);
+  const lines = fitTitleLines(ctx, title.toUpperCase(), 930);
+  const titleSize = lines.length > 1 ? 94 : 112;
+  ctx.font = `italic 700 ${titleSize}px ${TITLE_FONT}`;
+  const lineHeight = titleSize * .78;
+  const startY = lines.length > 1 ? 78 : 110;
+  lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, startY + i * lineHeight));
+
+  const subY = lines.length > 1 ? 232 : 204;
+  ctx.fillStyle = 'rgba(255,255,255,.22)';
+  roundRect(ctx, WIDTH / 2 - 150, subY + 13, 300, 2, 1, 'rgba(255,255,255,.22)');
+  ctx.fillStyle = COLORS.yellow;
+  ctx.font = `700 28px ${BLOCK_FONT}`;
+  ctx.fillText(sub.toUpperCase(), WIDTH / 2, subY + 42);
 }
 
 function fitTitleLines(ctx, text, max) {
-  ctx.font = `italic 700 84px ${TITLE_FONT}`;
+  ctx.font = `italic 700 112px ${TITLE_FONT}`;
   if (ctx.measureText(text).width <= max) return [text];
   const words = text.split(' '), lines = [];
   let cur = '';
@@ -225,23 +254,51 @@ function fitTitleLines(ctx, text, max) {
   return lines.slice(0, 2);
 }
 
-function drawMatch(ctx, match, y, homeImg, awayImg) {
-  const x = 124, w = 832, cardY = y + 14, cardH = 122, cy = y + 75, cx = WIDTH / 2, logoR = 73;
-  roundRect(ctx, x, cardY, w, cardH, 61, COLORS.white, COLORS.yellow, 8);
-  drawBadge(ctx, 184, cy, logoR, homeImg, true, match.homeTeam);
-  drawBadge(ctx, 896, cy, logoR, awayImg, false, match.awayTeam);
-  drawTeamName(ctx, match.homeTeam, 367, cy, 186);
-  drawTeamName(ctx, match.awayTeam, 713, cy, 186);
-  roundRect(ctx, cx - 64, cy - 61, 128, 122, 24, COLORS.yellow);
+function drawMatch(ctx, match, y, rowHeight, homeImg, awayImg) {
+  const x = 72, w = 936, cardY = y + 5, cardH = rowHeight - 10;
+  const cy = cardY + cardH * .53, cx = WIDTH / 2, logoR = Math.min(58, cardH * .27);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.24)';
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 12;
+  const cardFill = ctx.createLinearGradient(x, cardY, x + w, cardY + cardH);
+  cardFill.addColorStop(0, '#456b98');
+  cardFill.addColorStop(1, '#31577f');
+  roundRect(ctx, x, cardY, w, cardH, 28, cardFill, 'rgba(255,255,255,.26)', 2);
+  ctx.restore();
+  roundRect(ctx, x, cardY + 22, 8, cardH - 44, 4, COLORS.yellow);
+
   ctx.fillStyle = COLORS.blue;
-  fitText(ctx, match.time || '--:--', cx, cy - 15, 116, 40, 26, 700, TITLE_FONT);
-  fitText(ctx, formatDay(match.date), cx, cy + 25, 116, 18, 12, 600);
-  const competition = compactCompetition(match.competition);
-  const info = `${competition}${match.venue ? ` / ${clean(match.venue)}` : ''}`;
-  const pw = Math.min(760, Math.max(380, measurePill(ctx, info)));
-  roundRect(ctx, cx - pw / 2, y + 130, pw, 42, 21, COLORS.yellow);
-  ctx.fillStyle = COLORS.blue;
-  fitText(ctx, info.toUpperCase(), cx, y + 151, pw - 32, 21, 12, 600);
+  ctx.beginPath(); ctx.arc(x + 34, cardY + 30, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.68)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 22px ${BLOCK_FONT}`;
+  ctx.fillText(compactCompetition(match.competition).toUpperCase(), x + 52, cardY + 30, 610);
+  const day = formatDay(match.date) || 'FECHA PENDIENTE';
+  const dayWidth = Math.max(132, measurePill(ctx, day));
+  roundRect(ctx, x + w - dayWidth - 22, cardY + 13, dayWidth, 34, 17, 'rgba(255,255,255,.11)');
+  ctx.fillStyle = COLORS.yellow;
+  fitText(ctx, day, x + w - dayWidth / 2 - 22, cardY + 30, dayWidth - 20, 19, 11, 700);
+
+  drawBadge(ctx, x + 76, cy, logoR, homeImg, true, match.homeTeam);
+  drawBadge(ctx, x + w - 76, cy, logoR, awayImg, false, match.awayTeam);
+  drawTeamName(ctx, match.homeTeam, x + 268, cy, 220, cardH - 78);
+  drawTeamName(ctx, match.awayTeam, x + w - 268, cy, 220, cardH - 78);
+
+  roundRect(ctx, cx - 68, cy - 38, 136, 76, 20, '#fff5bd');
+  ctx.fillStyle = COLORS.navy;
+  fitText(ctx, match.time || 'PENDIENTE', cx, cy, 120, 42, 19, 700, TITLE_FONT);
+
+  const venue = clean(match.venue);
+  if (venue) {
+    ctx.fillStyle = 'rgba(255,255,255,.64)';
+    ctx.beginPath(); ctx.arc(x + 33, cardY + cardH - 22, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 18px ${BLOCK_FONT}`;
+    ctx.fillText(venue.toUpperCase(), x + 48, cardY + cardH - 22, w - 84);
+  }
 }
 
 function drawBadge(ctx, x, y, r, img, isHome, teamName) {
@@ -254,9 +311,9 @@ function drawBadge(ctx, x, y, r, img, isHome, teamName) {
     const scale = Math.max(s / img.width, s / img.height);
     ctx.drawImage(img, x - img.width * scale / 2, y - img.height * scale / 2, img.width * scale, img.height * scale);
   } else {
-    ctx.fillStyle = isHome ? COLORS.blue : COLORS.soft;
+    ctx.fillStyle = isHome ? '#1d5ca7' : '#21436c';
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    ctx.fillStyle = isHome ? COLORS.yellow : COLORS.blue;
+    ctx.fillStyle = COLORS.yellow;
     fitText(ctx, teamInitials(teamName), x, y, r * 1.55, 42, 20, 900);
   }
   ctx.restore();
@@ -273,19 +330,19 @@ function compactCompetition(value) {
   return text;
 }
 
-function drawTeamName(ctx, value, x, y, maxWidth) {
+function drawTeamName(ctx, value, x, y, maxWidth, maxHeight = 104) {
   const text = clean(value) || 'SIN EQUIPO';
-  let size = 29, lines = [];
-  while (size >= 13) {
-    ctx.font = `600 ${size}px ${BLOCK_FONT}`;
+  let size = 36, lines = [];
+  while (size >= 15) {
+    ctx.font = `700 ${size}px ${BLOCK_FONT}`;
     lines = wrap(ctx, text, maxWidth);
-    if (lines.every(line => ctx.measureText(line).width <= maxWidth) && lines.length * size * 1.08 <= 104) break;
+    if (lines.every(line => ctx.measureText(line).width <= maxWidth) && lines.length * size * 1.04 <= maxHeight) break;
     size--;
   }
-  ctx.fillStyle = COLORS.blue;
+  ctx.fillStyle = COLORS.white;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const lh = size * 1.08;
+  const lh = size * 1.04;
   const start = y - (lines.length - 1) * lh / 2;
   lines.forEach((line, i) => ctx.fillText(line, x, start + i * lh));
 }
@@ -326,7 +383,7 @@ function fitText(ctx, text, x, y, max, start, min = 8, weight = 600, font = BLOC
 }
 
 function measurePill(ctx, text) {
-  ctx.font = `600 20px ${BLOCK_FONT}`;
+  ctx.font = `700 18px ${BLOCK_FONT}`;
   return ctx.measureText(text.toUpperCase()).width + 64;
 }
 
