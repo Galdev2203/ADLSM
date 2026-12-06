@@ -24,6 +24,7 @@ const imageCache = new Map();
 let manifestLogos = null;
 let manifestPromise = null;
 let displayFontPromise = null;
+let templateThreeTexture = null;
 
 export function getTemplatePages(matches = []) {
   const safe = Array.isArray(matches) ? matches : [];
@@ -50,8 +51,14 @@ export async function drawTemplate(canvas, matches = [], template = DEFAULT_TEMP
   const ctx = canvas?.getContext?.('2d');
   if (!ctx) throw new Error('El navegador no ha podido crear el lienzo de la plantilla.');
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
-  await drawBackground(ctx);
-  drawHeader(ctx, template);
+  const design = getTemplateDesign();
+  if (design === '3') {
+    await drawTemplateThreeBackground(ctx);
+    drawHeader(ctx, template);
+  } else {
+    await drawBackground(ctx);
+    drawHeader(ctx, template);
+  }
 
   const count = Math.min(Array.isArray(matches) ? matches.length : 0, MAX_MATCHES_PER_PAGE);
   if (count) {
@@ -66,7 +73,7 @@ export async function drawTemplate(canvas, matches = [], template = DEFAULT_TEMP
       loadImage(resolveLogoSource(match.awayLogo, match.awayTeam, options))
     ])));
     for (let i = 0; i < count; i++) {
-      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (rowHeight + gap), rowHeight, imgs[i]?.[0], imgs[i]?.[1]);
+      drawMatch(ctx, matches[i] || {}, CONTENT_TOP + i * (rowHeight + gap), rowHeight, imgs[i]?.[0], imgs[i]?.[1], design === '3');
     }
   }
   return canvas;
@@ -132,7 +139,7 @@ function ensureDistributionControls() {
   document.head.appendChild(style);
   const wrap = document.createElement('div');
   wrap.className = 'template-distribution-controls';
-  wrap.innerHTML = '<label class="template-design-control">Plantilla<select id="templateDesignMode"><option value="1">Plantilla 1 · Publicada en Git</option><option value="2">Plantilla 2 · Azul</option></select></label><div class="template-distribution-title"><strong>Distribución de partidos</strong><span>El límite se adapta automáticamente al número de partidos.</span></div><div class="template-distribution-fields"><label class="editor-field"><span>Posición</span><select id="templateDistributionMode"><option value="equal" selected>Distribuir equitativamente</option><option value="top">Juntos arriba</option><option value="custom">Separación personalizada</option></select></label><label class="editor-field" id="templateDistributionGapField"><span>Separación <output id="templateDistributionGapValue">0 px</output></span><input id="templateDistributionGap" type="range" min="0" max="120" value="28"></label></div>';
+  wrap.innerHTML = '<label class="template-design-control">Plantilla<select id="templateDesignMode"><option value="1">Plantilla 1 · Publicada en Git</option><option value="2">Plantilla 2 · Azul</option><option value="3">Plantilla 3 · Azul y oro</option></select></label><div class="template-distribution-title"><strong>Distribución de partidos</strong><span>El límite se adapta automáticamente al número de partidos.</span></div><div class="template-distribution-fields"><label class="editor-field"><span>Posición</span><select id="templateDistributionMode"><option value="equal" selected>Distribuir equitativamente</option><option value="top">Juntos arriba</option><option value="custom">Separación personalizada</option></select></label><label class="editor-field" id="templateDistributionGapField"><span>Separación <output id="templateDistributionGapValue">0 px</output></span><input id="templateDistributionGap" type="range" min="0" max="120" value="28"></label></div>';
   header.parentNode.insertBefore(wrap, header);
   const mode = wrap.querySelector('#templateDistributionMode');
   const design = wrap.querySelector('#templateDesignMode');
@@ -155,7 +162,7 @@ function ensureDistributionControls() {
 }
 
 function getTemplateDesign() {
-  try { return localStorage.getItem(TEMPLATE_DESIGN_KEY) === '1' ? '1' : '2'; }
+  try { return ['1', '3'].includes(localStorage.getItem(TEMPLATE_DESIGN_KEY)) ? localStorage.getItem(TEMPLATE_DESIGN_KEY) : '2'; }
   catch { return '2'; }
 }
 
@@ -240,6 +247,25 @@ function drawHeader(ctx, template) {
   ctx.fillText(sub.toUpperCase(), WIDTH / 2, subY + 42);
 }
 
+async function drawTemplateThreeBackground(ctx) {
+  const texture = await loadImage('assets/background.png');
+  templateThreeTexture = texture;
+  const clubGradient = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+  clubGradient.addColorStop(0, '#1b4e83');
+  clubGradient.addColorStop(.45, '#52789a');
+  clubGradient.addColorStop(.72, '#9a8957');
+  clubGradient.addColorStop(1, '#d1ae3c');
+  ctx.fillStyle = clubGradient;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  if (texture) {
+    ctx.save();
+    ctx.globalAlpha = .52;
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.drawImage(texture, 0, 0, WIDTH, HEIGHT);
+    ctx.restore();
+  }
+}
+
 function fitTitleLines(ctx, text, max) {
   ctx.font = `italic 700 112px ${TITLE_FONT}`;
   if (ctx.measureText(text).width <= max) return [text];
@@ -254,7 +280,7 @@ function fitTitleLines(ctx, text, max) {
   return lines.slice(0, 2);
 }
 
-function drawMatch(ctx, match, y, rowHeight, homeImg, awayImg) {
+function drawMatch(ctx, match, y, rowHeight, homeImg, awayImg, emphasizeLabels = false) {
   const x = 72, w = 936, cardY = y + 5, cardH = rowHeight - 10;
   const cy = cardY + cardH * .53, cx = WIDTH / 2, logoR = Math.min(58, cardH * .27);
   ctx.save();
@@ -262,18 +288,37 @@ function drawMatch(ctx, match, y, rowHeight, homeImg, awayImg) {
   ctx.shadowBlur = 28;
   ctx.shadowOffsetY = 12;
   const cardFill = ctx.createLinearGradient(x, cardY, x + w, cardY + cardH);
-  cardFill.addColorStop(0, '#456b98');
-  cardFill.addColorStop(1, '#31577f');
-  roundRect(ctx, x, cardY, w, cardH, 28, cardFill, 'rgba(255,255,255,.26)', 2);
+  if (emphasizeLabels) {
+    cardFill.addColorStop(0, '#245982');
+    cardFill.addColorStop(.52, '#3c6583');
+    cardFill.addColorStop(.82, '#6d6a50');
+    cardFill.addColorStop(1, '#8a713c');
+  } else {
+    cardFill.addColorStop(0, '#456b98');
+    cardFill.addColorStop(1, '#31577f');
+  }
+  roundRect(ctx, x, cardY, w, cardH, 28, cardFill, emphasizeLabels ? 'rgba(255,223,0,.58)' : 'rgba(255,255,255,.26)', 2);
+  if (emphasizeLabels && templateThreeTexture) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.save();
+    roundRect(ctx, x, cardY, w, cardH, 28, 'rgba(0,0,0,0)');
+    ctx.clip();
+    ctx.globalAlpha = .24;
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.drawImage(templateThreeTexture, x, cardY, w, cardH);
+    ctx.restore();
+  }
   ctx.restore();
   roundRect(ctx, x, cardY + 22, 8, cardH - 44, 4, COLORS.yellow);
 
   ctx.fillStyle = COLORS.blue;
   ctx.beginPath(); ctx.arc(x + 34, cardY + 30, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.68)';
+  ctx.fillStyle = emphasizeLabels ? COLORS.yellow : 'rgba(255,255,255,.68)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 22px ${BLOCK_FONT}`;
+  ctx.font = `${emphasizeLabels ? 800 : 700} 22px ${BLOCK_FONT}`;
   ctx.fillText(compactCompetition(match.competition).toUpperCase(), x + 52, cardY + 30, 610);
   const day = formatDay(match.date) || 'FECHA PENDIENTE';
   const dayWidth = Math.max(132, measurePill(ctx, day));
@@ -292,11 +337,11 @@ function drawMatch(ctx, match, y, rowHeight, homeImg, awayImg) {
 
   const venue = clean(match.venue);
   if (venue) {
-    ctx.fillStyle = 'rgba(255,255,255,.64)';
+    ctx.fillStyle = emphasizeLabels ? COLORS.white : 'rgba(255,255,255,.64)';
     ctx.beginPath(); ctx.arc(x + 33, cardY + cardH - 22, 4, 0, Math.PI * 2); ctx.fill();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 18px ${BLOCK_FONT}`;
+    ctx.font = `${emphasizeLabels ? 700 : 500} 18px ${BLOCK_FONT}`;
     ctx.fillText(venue.toUpperCase(), x + 48, cardY + cardH - 22, w - 84);
   }
 }
@@ -331,6 +376,10 @@ function compactCompetition(value) {
 }
 
 function drawTeamName(ctx, value, x, y, maxWidth, maxHeight = 104) {
+  drawTeamNameStyled(ctx, value, x, y, maxWidth, maxHeight, COLORS.white);
+}
+
+function drawTeamNameStyled(ctx, value, x, y, maxWidth, maxHeight, color) {
   const text = clean(value) || 'SIN EQUIPO';
   let size = 36, lines = [];
   while (size >= 15) {
@@ -339,7 +388,7 @@ function drawTeamName(ctx, value, x, y, maxWidth, maxHeight = 104) {
     if (lines.every(line => ctx.measureText(line).width <= maxWidth) && lines.length * size * 1.04 <= maxHeight) break;
     size--;
   }
-  ctx.fillStyle = COLORS.white;
+  ctx.fillStyle = color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const lh = size * 1.04;

@@ -2,7 +2,7 @@ import { findFabDocuments } from './fab/fab-source.js';
 import { parsePdfFile } from './fab/fab-parser.js?v=20261205-2';
 import { filterLaSalleMontemolinMatches, isLaSalleMontemolinMatch, normalizeTeamName } from './fab/fab-normalizer.js?v=20261205-2';
 import { renderMatches } from './ui/renderer.js?v=20261101-3';
-import { createTemplateCanvas, getTemplatePages } from './ui/instagram-template.js?v=20261205-15';
+import { createTemplateCanvas, getTemplatePages } from './ui/instagram-template.js?v=20261205-23';
 
 export function initHorarios() {
 const cleanup = new AbortController();
